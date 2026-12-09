@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Smart Glasses AI Companion</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main controls</a>
+
+  <header class="top-bar">
+    <div class="brand">
+      <h1>Smart Glasses AI</h1>
+      <p id="connection-summary" class="status-pill" aria-live="polite">Standby — Tap Start</p>
+    </div>
+    <button type="button" id="open-settings-btn" class="btn btn-secondary">
+      Settings
+    </button>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <section aria-labelledby="viewport-heading" class="viewer-card">
+      <div class="section-header">
+        <h2 id="viewport-heading">Vision Feed</h2>
+        <div class="badge-row">
+          <span id="model-badge" class="badge">AI: Loading</span>
+          <span id="light-badge" class="badge">Light: OK</span>
+          <span id="gps-badge" class="badge">GPS: Pending</span>
+        </div>
+      </div>
+
+      <div class="feed-frame">
+        <video id="phone-video" playsinline muted hidden></video>
+        <canvas id="vision-canvas" width="640" height="480" aria-label="Live obstacle detection view"></canvas>
+        <div id="feed-placeholder" class="feed-placeholder">
+          <p>Tap <strong>Start Assistant</strong> to unlock audio and begin obstacle scanning.</p>
+        </div>
+      </div>
+
+      <div class="alert-readout" role="region" aria-label="Latest alert status">
+        <p class="readout-label">Last Spoken / Alert</p>
+        <p id="last-alert-text" class="readout-value" aria-live="assertive">Ready</p>
+        <p id="detected-list" class="readout-sub" aria-live="polite">Detected: None</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="primary-controls-heading" class="controls-card">
+      <h2 id="primary-controls-heading">Primary Controls</h2>
+
+      <div class="primary-grid">
+        <button type="button" id="start-stop-btn" class="btn btn-primary btn-xl" aria-pressed="false">
+          Start Assistant
+        </button>
+
+        <button type="button" id="describe-btn" class="btn btn-accent btn-xl">
+          Describe Now
+        </button>
+
+        <button type="button" id="voice-cmd-btn" class="btn btn-voice btn-lg" aria-pressed="false">
+          Voice Command
+        </button>
+
+        <button type="button" id="mute-btn" class="btn btn-secondary btn-lg" aria-pressed="false">
+          Mute Alerts
+        </button>
+
+        <button type="button" id="read-gemini-btn" class="btn btn-secondary btn-lg">
+          AI Read / Scene
+        </button>
+
+        <button type="button" id="gps-btn" class="btn btn-secondary btn-lg">
+          Where Am I (GPS)
+        </button>
+      </div>
+
+      <button type="button" id="sos-btn" class="btn btn-danger btn-xl btn-full">
+        SOS Emergency Location
+      </button>
+    </section>
+
+    <section aria-labelledby="audio-prefs-heading" class="controls-card">
+      <h2 id="audio-prefs-heading">Audio &amp; Sensor Toggles</h2>
+      <div class="toggle-grid">
+        <label class="switch-row" for="toggle-stereo">
+          <span class="switch-label">Stereo Left/Right Panning</span>
+          <input id="toggle-stereo" type="checkbox" switch checked>
+        </label>
+
+        <label class="switch-row" for="toggle-direction">
+          <span class="switch-label">Speak Left / Right Direction</span>
+          <input id="toggle-direction" type="checkbox" switch checked>
+        </label>
+
+        <label class="switch-row" for="toggle-esp-beep">
+          <span class="switch-label">Glasses Speaker Beep on Close</span>
+          <input id="toggle-esp-beep" type="checkbox" switch checked>
+        </label>
+
+        <label class="switch-row" for="toggle-english-tts">
+          <span class="switch-label">English Speech Fallback</span>
+          <input id="toggle-english-tts" type="checkbox" switch>
+        </label>
+      </div>
+    </section>
+
+    <section aria-labelledby="sim-controls-heading" class="controls-card">
+      <h2 id="sim-controls-heading">Simulation &amp; Hazard Tests (Audio Clips)</h2>
+      <p class="hint-text">Uses the exact Kannada &amp; SFX simulation MP3 clips from your prototype.</p>
+      <div class="sim-grid">
+        <button type="button" class="btn btn-secondary sim-trigger" data-sim="obstacle">1: Obstacle</button>
+        <button type="button" class="btn btn-secondary sim-trigger" data-sim="close">2: Close</button>
+        <button type="button" class="btn btn-secondary sim-trigger" data-sim="clear">3: Clear</button>
+        <button type="button" class="btn btn-secondary sim-trigger" data-sim="stairs">4: Stairs</button>
+        <button type="button" class="btn btn-secondary sim-trigger" data-sim="door">5: Door</button>
+        <button type="button" id="test-esp-alert-btn" class="btn btn-secondary">Test Glasses Beep</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="app-footer">
+    <p>Smart Glasses Prototype &bull; Kannada Voice + ESP32-CAM + GPS</p>
+  </footer>
+
+  <dialog id="settings-dialog" aria-labelledby="settings-title" closedby="any">
+    <form id="settings-form" method="dialog" class="dialog-body">
+      <div class="dialog-header">
+        <h2 id="settings-title">Hardware &amp; AI Settings</h2>
+        <button type="submit" value="cancel" class="btn btn-secondary" aria-label="Close settings">Close</button>
+      </div>
+
+      <div class="field">
+        <label for="cfg-source">Camera Source</label>
+        <select id="cfg-source" name="source">
+          <option value="esp32">ESP32-CAM (/capture)</option>
+          <option value="phone">Phone Rear Camera (Fallback)</option>
+          <option value="demo">Offline Demo Canvas</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="cfg-esp-url">ESP32-CAM Base URL</label>
+        <input id="cfg-esp-url" name="espUrl" type="url" inputmode="url" aria-describedby="hint-esp-url" value="http://192.168.43.50">
+        <p id="hint-esp-url" class="field-hint">Example: http://192.168.43.50 or http://smartglasses.local</p>
+      </div>
+
+      <div class="field">
+        <label for="cfg-interval">Scan Interval (milliseconds)</label>
+        <input id="cfg-interval" name="intervalMs" type="number" min="600" max="5000" step="100" value="1400">
+      </div>
+
+      <div class="field">
+        <label for="cfg-sos-phone">SOS WhatsApp / SMS Number</label>
+        <input id="cfg-sos-phone" name="sosPhone" type="tel" inputmode="tel" autocomplete="tel" aria-describedby="hint-sos-phone" value="">
+        <p id="hint-sos-phone" class="field-hint">Include country code for WhatsApp, e.g. 919876543210</p>
+      </div>
+
+      <div class="field">
+        <label for="cfg-sos-channel">SOS Share Channel</label>
+        <select id="cfg-sos-channel" name="sosChannel">
+          <option value="whatsapp">WhatsApp</option>
+          <option value="sms">SMS App</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="cfg-gemini-key">Gemini API Key (Optional, for AI Read / Scene)</label>
+        <input id="cfg-gemini-key" name="geminiKey" type="password" aria-describedby="hint-gemini-key" value="">
+        <p id="hint-gemini-key" class="field-hint">Stored only in this browser's localStorage. Used only when online.</p>
+      </div>
+
+      <div class="dialog-actions">
+        <button type="submit" value="cancel" class="btn btn-secondary">Cancel</button>
+        <button type="submit" value="save" class="btn btn-primary">Save Settings</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- TensorFlow.js + COCO-SSD (cached offline by sw.js after first load) -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js" defer></script>
+  <script src="./app.js" defer></script>
+</body>
+</html>

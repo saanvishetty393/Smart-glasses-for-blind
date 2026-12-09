@@ -1,0 +1,10 @@
+{
+  "name": "Smart Glasses AI Companion",
+  "short_name": "SmartGlasses",
+  "description": "Assistive AI navigation, Kannada voice alerts, ESP32-CAM vision, and GPS SOS companion app.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b111a",
+  "theme_color": "#0b111a",
+  "icons": []
+}
