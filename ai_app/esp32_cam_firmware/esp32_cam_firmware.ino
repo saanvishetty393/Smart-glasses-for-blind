@@ -477,8 +477,23 @@ bool initCamera() {
 
   sensor_t* s = esp_camera_sensor_get();
   if (s) {
-    s->set_brightness(s, 1);
-    s->set_gainceiling(s, (gainceiling_t)4);
+    // Tuned for AI detection while walking: brightness +1 washed the picture
+    // out, and long auto-exposure caused motion blur. Prefer sensor gain over
+    // exposure time (higher gain ceiling, AE bias -1) for sharper frames.
+    s->set_brightness(s, 0);
+    s->set_contrast(s, 1);
+    s->set_saturation(s, 0);
+    s->set_whitebal(s, 1);
+    s->set_awb_gain(s, 1);
+    s->set_exposure_ctrl(s, 1);
+    s->set_aec2(s, 0);           // no night-mode long exposures
+    s->set_ae_level(s, -1);      // slightly shorter exposure -> less blur/glare
+    s->set_gain_ctrl(s, 1);
+    s->set_gainceiling(s, GAINCEILING_16X);
+    s->set_lenc(s, 1);           // lens shading correction
+    s->set_bpc(s, 1);
+    s->set_wpc(s, 1);
+    s->set_dcw(s, 1);
   }
   return true;
 }

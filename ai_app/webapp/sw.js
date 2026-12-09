@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-glasses-v2';
+﻿const CACHE_NAME = 'smart-glasses-v4';
 
 const APP_SHELL_ASSETS = [
   './',
