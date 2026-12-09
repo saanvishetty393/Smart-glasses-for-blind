@@ -15,10 +15,19 @@ const DEFAULT_MAPPINGS = {
     bus: 'vehicle',
     truck: 'vehicle',
     bicycle: 'vehicle',
+    train: 'vehicle',
     chair: 'obstacle',
     bench: 'obstacle',
     couch: 'obstacle',
-    'dining table': 'obstacle'
+    'dining table': 'obstacle',
+    'potted plant': 'obstacle',
+    'fire hydrant': 'obstacle',
+    suitcase: 'obstacle',
+    dog: 'obstacle',
+    cow: 'obstacle',
+    horse: 'obstacle',
+    sheep: 'obstacle',
+    cat: 'obstacle'
   },
   priorities: {
     vehicle: 100,
@@ -56,12 +65,13 @@ const SFX_CLIPS = [
   'urgent'
 ];
 
-const STORAGE_KEY = 'smart_glasses_ai_settings_v1';
+const STORAGE_KEY = 'smart_glasses_ai_settings_v2';
 
 const defaultSettings = {
   source: 'esp32',
-  espUrl: 'http://192.168.43.50',
-  intervalMs: 1400,
+  espUrl: 'http://10.141.120.109',
+  intervalMs: 200, // target time between frames: 200 ms = 5 fps
+  modelBase: 'lite_mobilenet_v2',
   sosPhone: '',
   sosChannel: 'whatsapp',
   geminiKey: '',
@@ -397,11 +407,14 @@ const state = {
   lastGps: null,
   recognition: null,
   listening: false,
-  demoTick: 0
+  demoTick: 0,
+  cycleStartedAt: 0,
+  frameTimes: []
 };
 
 const audio = new SimulationAudioEngine();
-const stabilizer = new DetectionStabilizer(2, 3000);
+// At ~5 fps an object must be seen in 3 frames within 1.5 s before it is announced
+const stabilizer = new DetectionStabilizer(3, 1500);
 
 // DOM Elements
 const els = {
@@ -409,6 +422,7 @@ const els = {
   modelBadge: document.getElementById('model-badge'),
   lightBadge: document.getElementById('light-badge'),
   gpsBadge: document.getElementById('gps-badge'),
+  fpsBadge: document.getElementById('fps-badge'),
   video: document.getElementById('phone-video'),
   canvas: document.getElementById('vision-canvas'),
   feedPlaceholder: document.getElementById('feed-placeholder'),
@@ -433,6 +447,7 @@ const els = {
   cfgSource: document.getElementById('cfg-source'),
   cfgEspUrl: document.getElementById('cfg-esp-url'),
   cfgInterval: document.getElementById('cfg-interval'),
+  cfgModel: document.getElementById('cfg-model'),
   cfgSosPhone: document.getElementById('cfg-sos-phone'),
   cfgSosChannel: document.getElementById('cfg-sos-channel'),
   cfgGeminiKey: document.getElementById('cfg-gemini-key')
@@ -441,13 +456,23 @@ const els = {
 const ctx2d = els.canvas.getContext('2d', { willReadFrequently: true });
 
 function setConnectionStatus(text, tone = 'idle') {
-  els.connectionSummary.textContent = text;
+  if (els.connectionSummary.textContent !== text) els.connectionSummary.textContent = text;
   els.connectionSummary.dataset.state = tone;
 }
 
 function setAlertBanner(text, urgency = 'ahead') {
-  els.lastAlertText.textContent = text;
+  if (els.lastAlertText.textContent !== text) els.lastAlertText.textContent = text;
   els.alertReadout.dataset.urgency = urgency;
+}
+
+function recordFrame() {
+  const now = performance.now();
+  state.frameTimes.push(now);
+  state.frameTimes = state.frameTimes.filter((t) => now - t <= 2000);
+  const fps = state.frameTimes.length > 1
+    ? (state.frameTimes.length - 1) / ((now - state.frameTimes[0]) / 1000)
+    : 0;
+  els.fpsBadge.textContent = `${fps.toFixed(1)} fps`;
 }
 
 function setBadge(el, text, tone = '') {
@@ -473,14 +498,15 @@ async function loadMappings() {
 async function initModel() {
   if (state.modelReady) return true;
   if (typeof window.cocoSsd === 'undefined') {
-    setBadge(els.modelBadge, 'AI: Offline (Sim Ready)', 'warn');
+    setBadge(els.modelBadge, 'AI: not loaded (needs internet once)', 'danger');
     return false;
   }
   try {
-    setBadge(els.modelBadge, 'AI: Loading Model', 'warn');
-    state.model = await window.cocoSsd.load({ base: 'lite_mobilenet_v2' });
+    setBadge(els.modelBadge, 'AI: loading…', 'warn');
+    const base = state.settings.modelBase === 'mobilenet_v2' ? 'mobilenet_v2' : 'lite_mobilenet_v2';
+    state.model = await window.cocoSsd.load({ base });
     state.modelReady = true;
-    setBadge(els.modelBadge, 'AI: Ready', 'ok');
+    setBadge(els.modelBadge, base === 'mobilenet_v2' ? 'AI: accurate' : 'AI: fast', 'ok');
     return true;
   } catch {
     setBadge(els.modelBadge, 'AI: Load Failed', 'danger');
@@ -508,23 +534,18 @@ function applySettingsToUi() {
 
   els.cfgSource.value = state.settings.source;
   els.cfgEspUrl.value = state.settings.espUrl;
-  els.cfgInterval.value = String(state.settings.intervalMs);
+  // Pick the closest scan-speed option to the saved value
+  const intervalOptions = [...els.cfgInterval.options].map((o) => Number(o.value));
+  const savedInterval = Number(state.settings.intervalMs) || 200;
+  els.cfgInterval.value = String(
+    intervalOptions.reduce((a, b) => (Math.abs(b - savedInterval) < Math.abs(a - savedInterval) ? b : a))
+  );
+  els.cfgModel.value = state.settings.modelBase;
   els.cfgSosPhone.value = state.settings.sosPhone;
   els.cfgSosChannel.value = state.settings.sosChannel;
   els.cfgGeminiKey.value = state.settings.geminiKey;
 
   syncAudioSwitches();
-}
-
-function initSwitchAccessibilityFallback() {
-  if ('switch' in HTMLInputElement.prototype) return;
-  document.querySelectorAll('input[type="checkbox"][switch]').forEach((input) => {
-    input.setAttribute('role', 'switch');
-    input.setAttribute('aria-checked', String(input.checked));
-    input.addEventListener('change', () => {
-      input.setAttribute('aria-checked', String(input.checked));
-    });
-  });
 }
 
 /* ============================================================================
@@ -601,7 +622,7 @@ async function acquireFrame() {
   const src = state.settings.source;
   if (src === 'esp32') {
     await captureEspFrame();
-    setConnectionStatus(`ESP32-CAM Connected (${normalizeBaseUrl(state.settings.espUrl)})`, 'active');
+    setConnectionStatus('Glasses camera connected', 'active');
     return true;
   }
   if (src === 'phone') {
@@ -611,13 +632,13 @@ async function acquireFrame() {
       els.canvas.width = els.video.videoWidth || 640;
       els.canvas.height = els.video.videoHeight || 480;
       ctx2d.drawImage(els.video, 0, 0, els.canvas.width, els.canvas.height);
-      setConnectionStatus('Phone Camera Active (Fallback)', 'active');
+      setConnectionStatus('Phone camera active', 'active');
       return true;
     }
     return false;
   }
   drawDemoFrame();
-  setConnectionStatus('Offline Demo Mode Active', 'active');
+  setConnectionStatus('Demo mode', 'active');
   return true;
 }
 
@@ -673,11 +694,12 @@ function drawGuidesAndBoxes(detections) {
   ctx2d.stroke();
   ctx2d.setLineDash([]);
 
-  ctx2d.font = 'bold 14px system-ui, sans-serif';
+  const fontPx = Math.max(14, Math.round(w / 32));
+  ctx2d.font = `bold ${fontPx}px system-ui, sans-serif`;
   ctx2d.fillStyle = 'rgba(226, 232, 240, 0.85)';
-  ctx2d.fillText('LEFT', 10, 22);
-  ctx2d.fillText('CENTER', xLeft + 10, 22);
-  ctx2d.fillText('RIGHT', xRight + 10, 22);
+  ctx2d.fillText('LEFT', 10, fontPx + 6);
+  ctx2d.fillText('CENTER', xLeft + 10, fontPx + 6);
+  ctx2d.fillText('RIGHT', xRight + 10, fontPx + 6);
 
   for (const det of detections) {
     const [x, y, bw, bh] = det.bbox;
@@ -686,11 +708,11 @@ function drawGuidesAndBoxes(detections) {
     ctx2d.lineWidth = 3;
     ctx2d.strokeRect(x, y, bw, bh);
 
-    const tag = `${det.alertKey.toUpperCase()} [${det.zone.toUpperCase()} | ${det.urgency.toUpperCase()}] ${det.conf.toFixed(2)}`;
+    const tag = `${det.rawLabel} · ${det.zone}${det.urgency === 'close' ? ' · CLOSE' : ''} ${Math.round(det.conf * 100)}%`;
     const textW = ctx2d.measureText(tag).width + 10;
-    const labelY = Math.max(24, y - 6);
-    ctx2d.fillStyle = 'rgba(11, 17, 26, 0.82)';
-    ctx2d.fillRect(x, labelY - 18, textW, 22);
+    const labelY = Math.max(fontPx + 10, y - 6);
+    ctx2d.fillStyle = 'rgba(11, 17, 26, 0.85)';
+    ctx2d.fillRect(x, labelY - fontPx - 4, textW, fontPx + 8);
     ctx2d.fillStyle = color;
     ctx2d.fillText(tag, x + 5, labelY - 2);
   }
@@ -798,6 +820,7 @@ async function handleSos() {
  * ============================================================================ */
 async function runDetectionCycle() {
   if (!state.running) return;
+  state.cycleStartedAt = performance.now();
   try {
     const ok = await acquireFrame();
     if (!ok) {
@@ -805,6 +828,7 @@ async function runDetectionCycle() {
       return;
     }
     els.feedPlaceholder.hidden = true;
+    recordFrame();
 
     const lowLight = checkLowLight();
     let mapped = [];
@@ -880,8 +904,8 @@ async function runDetectionCycle() {
       }
     }
   } catch (err) {
-    setConnectionStatus(`Waiting for ${state.settings.source.toUpperCase()}...`, 'error');
-    setAlertBanner(`Camera link issue (${err.message || 'timeout'}) — check hotspot or switch source`, 'ahead');
+    setConnectionStatus('Can’t reach camera — retrying', 'error');
+    setAlertBanner('Camera not reachable. Check the glasses are on and on the same hotspot.', 'ahead');
   }
 
   scheduleNextScan();
@@ -889,8 +913,11 @@ async function runDetectionCycle() {
 
 function scheduleNextScan() {
   if (!state.running) return;
-  const delay = Math.max(500, Number(state.settings.intervalMs) || 1400);
-  state.scanTimer = setTimeout(runDetectionCycle, delay);
+  // Aim for a steady frame rate: subtract the time this cycle already took
+  // (capture + detection), so 200 ms really gives ~5 fps when the phone keeps up.
+  const target = Math.max(100, Number(state.settings.intervalMs) || 200);
+  const elapsed = performance.now() - (state.cycleStartedAt || 0);
+  state.scanTimer = setTimeout(runDetectionCycle, Math.max(0, target - elapsed));
 }
 
 async function startAssistant() {
@@ -901,8 +928,8 @@ async function startAssistant() {
   state.running = true;
   els.startStopBtn.setAttribute('aria-pressed', 'true');
   els.startStopBtn.textContent = 'Stop Assistant';
-  setConnectionStatus('Starting Vision Feed...', 'active');
-  setAlertBanner('Smart Glasses Assistant Active', 'ahead');
+  setConnectionStatus('Starting…', 'active');
+  setAlertBanner('Assistant on', 'ahead');
   await audio.playEarcon('startup', 0, true);
 
   fetchGpsData();
@@ -920,7 +947,9 @@ function stopAssistant() {
   els.startStopBtn.setAttribute('aria-pressed', 'false');
   els.startStopBtn.textContent = 'Start Assistant';
   setConnectionStatus('Paused', 'idle');
-  setAlertBanner('Assistant Paused', 'ahead');
+  state.frameTimes = [];
+  els.fpsBadge.textContent = '0 fps';
+  setAlertBanner('Assistant paused', 'ahead');
 }
 
 async function handleDescribeNow() {
@@ -1151,7 +1180,9 @@ function wireEvents() {
     const prevSource = state.settings.source;
     state.settings.source = els.cfgSource.value;
     state.settings.espUrl = normalizeBaseUrl(els.cfgEspUrl.value) || defaultSettings.espUrl;
-    state.settings.intervalMs = Math.max(600, Number(els.cfgInterval.value) || 1400);
+    state.settings.intervalMs = Math.max(100, Number(els.cfgInterval.value) || 200);
+    const modelChanged = state.settings.modelBase !== els.cfgModel.value;
+    state.settings.modelBase = els.cfgModel.value;
     state.settings.sosPhone = els.cfgSosPhone.value.trim();
     state.settings.sosChannel = els.cfgSosChannel.value;
     state.settings.geminiKey = els.cfgGeminiKey.value.trim();
@@ -1160,12 +1191,11 @@ function wireEvents() {
     if (prevSource !== state.settings.source && state.settings.source !== 'phone') {
       stopPhoneCamera();
     }
-    setAlertBanner('Settings saved', 'ahead');
+    setAlertBanner(modelChanged ? 'Settings saved — reload the page to switch model' : 'Settings saved', 'ahead');
   });
 }
 
 async function boot() {
-  initSwitchAccessibilityFallback();
   applySettingsToUi();
   wireEvents();
   await loadMappings();

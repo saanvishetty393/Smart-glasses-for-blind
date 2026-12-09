@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Detection Model Test</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0b111a; color: #f8fafc; margin: 1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: 0.85rem; }
+    th, td { border: 1px solid #324663; padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; }
+    th { background: #1b283b; }
+    .ms { color: #93c5fd; white-space: nowrap; }
+    #status { margin: 0.5rem 0 1rem; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <h1>Detection model test</h1>
+  <p>Runs the app's COCO-SSD detector on the images in <code>test_imgs/</code> with both model sizes and the app's thresholds.</p>
+  <p id="status">Loading…</p>
+  <table>
+    <thead><tr><th>Image</th><th>lite_mobilenet_v2 (current)</th><th>mobilenet_v2</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+  <script>
+    const statusEl = document.getElementById('status');
+    const rows = document.getElementById('rows');
+
+    function loadImage(src) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = src;
+      });
+    }
+
+    function fmt(preds) {
+      if (!preds.length) return '—';
+      return preds.map((p) => `${p.class} ${p.score.toFixed(2)}`).join(', ');
+    }
+
+    async function run() {
+      const list = await (await fetch('./test_imgs/index.json')).json();
+      statusEl.textContent = `Backend: ${tf.getBackend()} — loading models…`;
+      const models = {
+        lite: await cocoSsd.load({ base: 'lite_mobilenet_v2' }),
+        full: await cocoSsd.load({ base: 'mobilenet_v2' })
+      };
+      const results = [];
+      const timing = { lite: [], full: [] };
+
+      for (const name of list) {
+        const img = await loadImage(`./test_imgs/${encodeURIComponent(name)}`);
+        // Same as the app: draw onto a canvas, detect up to 10 objects, min score 0.48
+        const canvas = document.createElement('canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        canvas.getContext('2d').drawImage(img, 0, 0);
+        const row = { image: name };
+        for (const key of ['lite', 'full']) {
+          await models[key].detect(canvas, 10, 0.48); // warm-up / steady timing
+          const t0 = performance.now();
+          const preds = await models[key].detect(canvas, 10, 0.3);
+          timing[key].push(performance.now() - t0);
+          row[key] = preds.map((p) => ({ class: p.class, score: +p.score.toFixed(3), bbox: p.bbox.map(Math.round) }));
+        }
+        results.push(row);
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${name}</td><td>${fmt(row.lite)}</td><td>${fmt(row.full)}</td>`;
+        rows.appendChild(tr);
+        statusEl.textContent = `Tested ${results.length}/${list.length}…`;
+      }
+
+      const avg = (a) => (a.reduce((s, v) => s + v, 0) / Math.max(1, a.length)).toFixed(0);
+      const summary = { backend: tf.getBackend(), avgMs: { lite: +avg(timing.lite), full: +avg(timing.full) } };
+      statusEl.innerHTML = `Done. Backend <b>${summary.backend}</b>. Average time per image: lite <span class="ms">${summary.avgMs.lite} ms</span>, full <span class="ms">${summary.avgMs.full} ms</span>.`;
+      window.__results = { summary, results };
+      document.title = 'DONE';
+    }
+
+    run().catch((err) => {
+      statusEl.textContent = `Error: ${err.message}`;
+      window.__results = { error: String(err) };
+      document.title = 'ERROR';
+    });
+  </script>
+</body>
+</html>

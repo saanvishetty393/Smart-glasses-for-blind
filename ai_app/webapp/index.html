@@ -3,181 +3,195 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b111a">
   <title>Smart Glasses AI Companion</title>
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
-  <a href="#main-content" class="skip-link visually-hidden">Skip to main controls</a>
+  <a href="#start-stop-btn" class="skip-link visually-hidden">Skip to Start button</a>
 
   <header class="top-bar">
     <div class="brand">
-      <h1>Smart Glasses AI</h1>
-      <p id="connection-summary" class="status-pill" aria-live="polite">Standby — Tap Start</p>
+      <h1>Smart Glasses</h1>
+      <p class="status-line">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="connection-summary" class="status-pill" role="status">Standby — tap Start</span>
+      </p>
     </div>
-    <button type="button" id="open-settings-btn" class="btn btn-secondary">
-      Settings
+    <button type="button" id="open-settings-btn" class="btn btn-ghost" aria-label="Open settings">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span>Settings</span>
     </button>
   </header>
 
-  <main id="main-content" tabindex="-1">
-    <section aria-labelledby="viewport-heading" class="viewer-card">
-      <div class="section-header">
-        <h2 id="viewport-heading">Vision Feed</h2>
+  <main id="main-content">
+    <!-- 1. The one button that matters most -->
+    <button type="button" id="start-stop-btn" class="btn btn-start" aria-pressed="false">
+      Start Assistant
+    </button>
+
+    <!-- 2. What the glasses just said -->
+    <section class="alert-readout" aria-labelledby="alert-heading" data-urgency="idle">
+      <h2 id="alert-heading" class="readout-label">Last alert</h2>
+      <p id="last-alert-text" class="readout-value" aria-live="assertive" aria-atomic="true">Ready</p>
+      <!-- Not a live region: it changes every frame and would flood the screen reader -->
+      <p id="detected-list" class="readout-sub">Detected: None</p>
+    </section>
+
+    <!-- 3. Quick actions -->
+    <section class="card" aria-labelledby="actions-heading">
+      <h2 id="actions-heading" class="visually-hidden">Quick actions</h2>
+      <div class="action-grid">
+        <button type="button" id="describe-btn" class="btn btn-action btn-accent">Describe Now</button>
+        <button type="button" id="voice-cmd-btn" class="btn btn-action btn-voice" aria-pressed="false">Voice Command</button>
+        <button type="button" id="mute-btn" class="btn btn-action" aria-pressed="false">Mute Alerts</button>
+        <button type="button" id="read-gemini-btn" class="btn btn-action">AI Read / Scene</button>
+        <button type="button" id="gps-btn" class="btn btn-action">Where Am I</button>
+        <button type="button" id="sos-btn" class="btn btn-action btn-danger">SOS</button>
+      </div>
+    </section>
+
+    <!-- 4. Camera view (mainly for sighted helpers / demos) -->
+    <section class="card" aria-labelledby="viewport-heading">
+      <div class="card-header">
+        <h2 id="viewport-heading">Camera</h2>
         <div class="badge-row">
           <span id="model-badge" class="badge">AI: Loading</span>
+          <span id="fps-badge" class="badge">0 fps</span>
           <span id="light-badge" class="badge">Light: OK</span>
-          <span id="gps-badge" class="badge">GPS: Pending</span>
+          <span id="gps-badge" class="badge">GPS: —</span>
         </div>
       </div>
-
       <div class="feed-frame">
         <video id="phone-video" playsinline muted hidden></video>
-        <canvas id="vision-canvas" width="640" height="480" aria-label="Live obstacle detection view"></canvas>
+        <canvas id="vision-canvas" width="640" height="480" aria-label="Camera view with detected objects"></canvas>
         <div id="feed-placeholder" class="feed-placeholder">
-          <p>Tap <strong>Start Assistant</strong> to unlock audio and begin obstacle scanning.</p>
+          <p>Tap <strong>Start Assistant</strong> to begin scanning.</p>
         </div>
       </div>
-
-      <div class="alert-readout" role="region" aria-label="Latest alert status">
-        <p class="readout-label">Last Spoken / Alert</p>
-        <p id="last-alert-text" class="readout-value" aria-live="assertive">Ready</p>
-        <p id="detected-list" class="readout-sub" aria-live="polite">Detected: None</p>
-      </div>
     </section>
 
-    <section aria-labelledby="primary-controls-heading" class="controls-card">
-      <h2 id="primary-controls-heading">Primary Controls</h2>
-
-      <div class="primary-grid">
-        <button type="button" id="start-stop-btn" class="btn btn-primary btn-xl" aria-pressed="false">
-          Start Assistant
-        </button>
-
-        <button type="button" id="describe-btn" class="btn btn-accent btn-xl">
-          Describe Now
-        </button>
-
-        <button type="button" id="voice-cmd-btn" class="btn btn-voice btn-lg" aria-pressed="false">
-          Voice Command
-        </button>
-
-        <button type="button" id="mute-btn" class="btn btn-secondary btn-lg" aria-pressed="false">
-          Mute Alerts
-        </button>
-
-        <button type="button" id="read-gemini-btn" class="btn btn-secondary btn-lg">
-          AI Read / Scene
-        </button>
-
-        <button type="button" id="gps-btn" class="btn btn-secondary btn-lg">
-          Where Am I (GPS)
-        </button>
-      </div>
-
-      <button type="button" id="sos-btn" class="btn btn-danger btn-xl btn-full">
-        SOS Emergency Location
-      </button>
-    </section>
-
-    <section aria-labelledby="audio-prefs-heading" class="controls-card">
-      <h2 id="audio-prefs-heading">Audio &amp; Sensor Toggles</h2>
-      <div class="toggle-grid">
+    <!-- 5. Audio options -->
+    <section class="card" aria-labelledby="audio-prefs-heading">
+      <h2 id="audio-prefs-heading">Audio</h2>
+      <div class="toggle-list">
         <label class="switch-row" for="toggle-stereo">
-          <span class="switch-label">Stereo Left/Right Panning</span>
-          <input id="toggle-stereo" type="checkbox" switch checked>
+          <span class="switch-label">Left / right stereo sound</span>
+          <input id="toggle-stereo" type="checkbox" role="switch" checked>
         </label>
-
         <label class="switch-row" for="toggle-direction">
-          <span class="switch-label">Speak Left / Right Direction</span>
-          <input id="toggle-direction" type="checkbox" switch checked>
+          <span class="switch-label">Say left / right</span>
+          <input id="toggle-direction" type="checkbox" role="switch" checked>
         </label>
-
         <label class="switch-row" for="toggle-esp-beep">
-          <span class="switch-label">Glasses Speaker Beep on Close</span>
-          <input id="toggle-esp-beep" type="checkbox" switch checked>
+          <span class="switch-label">Glasses speaker on close objects</span>
+          <input id="toggle-esp-beep" type="checkbox" role="switch" checked>
         </label>
-
         <label class="switch-row" for="toggle-english-tts">
-          <span class="switch-label">English Speech Fallback</span>
-          <input id="toggle-english-tts" type="checkbox" switch>
+          <span class="switch-label">Also speak in English</span>
+          <input id="toggle-english-tts" type="checkbox" role="switch">
         </label>
       </div>
     </section>
 
-    <section aria-labelledby="sim-controls-heading" class="controls-card">
-      <h2 id="sim-controls-heading">Simulation &amp; Hazard Tests (Audio Clips)</h2>
-      <p class="hint-text">Uses the exact Kannada &amp; SFX simulation MP3 clips from your prototype.</p>
+    <!-- 6. Testing tools, out of the way -->
+    <details class="card card-details">
+      <summary><h2>Testing tools</h2></summary>
+      <p class="hint-text">Plays the Kannada and sound-effect clips without the camera.</p>
       <div class="sim-grid">
-        <button type="button" class="btn btn-secondary sim-trigger" data-sim="obstacle">1: Obstacle</button>
-        <button type="button" class="btn btn-secondary sim-trigger" data-sim="close">2: Close</button>
-        <button type="button" class="btn btn-secondary sim-trigger" data-sim="clear">3: Clear</button>
-        <button type="button" class="btn btn-secondary sim-trigger" data-sim="stairs">4: Stairs</button>
-        <button type="button" class="btn btn-secondary sim-trigger" data-sim="door">5: Door</button>
-        <button type="button" id="test-esp-alert-btn" class="btn btn-secondary">Test Glasses Beep</button>
+        <button type="button" class="btn sim-trigger" data-sim="obstacle">Obstacle</button>
+        <button type="button" class="btn sim-trigger" data-sim="close">Close</button>
+        <button type="button" class="btn sim-trigger" data-sim="clear">Clear</button>
+        <button type="button" class="btn sim-trigger" data-sim="stairs">Stairs</button>
+        <button type="button" class="btn sim-trigger" data-sim="door">Door</button>
+        <button type="button" id="test-esp-alert-btn" class="btn">Glasses beep</button>
       </div>
-    </section>
+      <a class="text-link" href="./model_test.html">Run detection model test on sample images</a>
+    </details>
   </main>
 
   <footer class="app-footer">
-    <p>Smart Glasses Prototype &bull; Kannada Voice + ESP32-CAM + GPS</p>
+    <p>Smart Glasses prototype · Kannada voice · ESP32-CAM · GPS</p>
   </footer>
 
   <dialog id="settings-dialog" aria-labelledby="settings-title" closedby="any">
-    <form id="settings-form" method="dialog" class="dialog-body">
+    <form id="settings-form" method="dialog" class="dialog-form">
       <div class="dialog-header">
-        <h2 id="settings-title">Hardware &amp; AI Settings</h2>
-        <button type="submit" value="cancel" class="btn btn-secondary" aria-label="Close settings">Close</button>
+        <h2 id="settings-title">Settings</h2>
+        <button type="submit" value="cancel" class="btn btn-ghost" aria-label="Close settings">Close</button>
       </div>
 
-      <div class="field">
-        <label for="cfg-source">Camera Source</label>
-        <select id="cfg-source" name="source">
-          <option value="esp32">ESP32-CAM (/capture)</option>
-          <option value="phone">Phone Rear Camera (Fallback)</option>
-          <option value="demo">Offline Demo Canvas</option>
-        </select>
-      </div>
+      <div class="dialog-body">
+        <fieldset>
+          <legend>Camera</legend>
+          <div class="field">
+            <label for="cfg-source">Camera source</label>
+            <select id="cfg-source" name="source">
+              <option value="esp32">Glasses camera (ESP32-CAM)</option>
+              <option value="phone">Phone rear camera</option>
+              <option value="demo">Demo (no camera)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cfg-esp-url">Glasses camera address</label>
+            <input id="cfg-esp-url" name="espUrl" type="url" inputmode="url" autocomplete="off" aria-describedby="hint-esp-url" value="http://10.141.120.109">
+            <p id="hint-esp-url" class="field-hint">The IP shown in the Arduino Serial Monitor, e.g. http://10.141.120.109</p>
+          </div>
+          <div class="field">
+            <label for="cfg-interval">Scan speed</label>
+            <select id="cfg-interval" name="intervalMs">
+              <option value="100">10 fps — very fast phones</option>
+              <option value="200">5 fps — recommended</option>
+              <option value="333">3 fps — older phones</option>
+              <option value="500">2 fps — battery saver</option>
+              <option value="1000">1 fps</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="cfg-model">Detection model</label>
+            <select id="cfg-model" name="modelBase" aria-describedby="hint-model">
+              <option value="lite_mobilenet_v2">Fast (recommended)</option>
+              <option value="mobilenet_v2">More accurate (slower)</option>
+            </select>
+            <p id="hint-model" class="field-hint">Takes effect after reloading the page.</p>
+          </div>
+        </fieldset>
 
-      <div class="field">
-        <label for="cfg-esp-url">ESP32-CAM Base URL</label>
-        <input id="cfg-esp-url" name="espUrl" type="url" inputmode="url" aria-describedby="hint-esp-url" value="http://192.168.43.50">
-        <p id="hint-esp-url" class="field-hint">Example: http://192.168.43.50 or http://smartglasses.local</p>
-      </div>
+        <fieldset>
+          <legend>Emergency</legend>
+          <div class="field">
+            <label for="cfg-sos-phone">SOS phone number</label>
+            <input id="cfg-sos-phone" name="sosPhone" type="tel" inputmode="tel" autocomplete="tel" aria-describedby="hint-sos-phone" value="">
+            <p id="hint-sos-phone" class="field-hint">With country code, e.g. 919876543210</p>
+          </div>
+          <div class="field">
+            <label for="cfg-sos-channel">Send SOS by</label>
+            <select id="cfg-sos-channel" name="sosChannel">
+              <option value="whatsapp">WhatsApp</option>
+              <option value="sms">SMS</option>
+            </select>
+          </div>
+        </fieldset>
 
-      <div class="field">
-        <label for="cfg-interval">Scan Interval (milliseconds)</label>
-        <input id="cfg-interval" name="intervalMs" type="number" min="600" max="5000" step="100" value="1400">
-      </div>
-
-      <div class="field">
-        <label for="cfg-sos-phone">SOS WhatsApp / SMS Number</label>
-        <input id="cfg-sos-phone" name="sosPhone" type="tel" inputmode="tel" autocomplete="tel" aria-describedby="hint-sos-phone" value="">
-        <p id="hint-sos-phone" class="field-hint">Include country code for WhatsApp, e.g. 919876543210</p>
-      </div>
-
-      <div class="field">
-        <label for="cfg-sos-channel">SOS Share Channel</label>
-        <select id="cfg-sos-channel" name="sosChannel">
-          <option value="whatsapp">WhatsApp</option>
-          <option value="sms">SMS App</option>
-        </select>
-      </div>
-
-      <div class="field">
-        <label for="cfg-gemini-key">Gemini API Key (Optional, for AI Read / Scene)</label>
-        <input id="cfg-gemini-key" name="geminiKey" type="password" aria-describedby="hint-gemini-key" value="">
-        <p id="hint-gemini-key" class="field-hint">Stored only in this browser's localStorage. Used only when online.</p>
+        <fieldset>
+          <legend>Online AI (optional)</legend>
+          <div class="field">
+            <label for="cfg-gemini-key">Gemini API key</label>
+            <input id="cfg-gemini-key" name="geminiKey" type="password" autocomplete="off" aria-describedby="hint-gemini-key" value="">
+            <p id="hint-gemini-key" class="field-hint">Only for "AI Read / Scene" (signs, doors, stairs). Stored on this phone only.</p>
+          </div>
+        </fieldset>
       </div>
 
       <div class="dialog-actions">
-        <button type="submit" value="cancel" class="btn btn-secondary">Cancel</button>
-        <button type="submit" value="save" class="btn btn-primary">Save Settings</button>
+        <button type="submit" value="cancel" class="btn">Cancel</button>
+        <button type="submit" value="save" class="btn btn-primary">Save</button>
       </div>
     </form>
   </dialog>
 
-  <!-- TensorFlow.js + COCO-SSD (cached offline by sw.js after first load) -->
+  <!-- TensorFlow.js + COCO-SSD -->
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js" defer></script>
   <script src="./app.js" defer></script>

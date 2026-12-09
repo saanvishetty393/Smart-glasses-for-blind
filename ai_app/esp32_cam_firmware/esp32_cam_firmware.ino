@@ -8,7 +8,9 @@
  *       GPS RX -> ESP32-CAM GPIO 15 (TX1)
  *   - Speaker / Buzzer Module:
  *       Signal -> ESP32-CAM GPIO 13
- *       (If using DFPlayer Mini: DFPlayer RX -> GPIO 13 via 1k resistor, TX -> GPIO 2)
+ *       (If using DFPlayer Mini: DFPlayer RX -> GPIO 13 via 1k resistor.
+ *        Leave DFPlayer TX UNCONNECTED - GPIO 2 is a boot pin and a HIGH
+ *        signal on it blocks uploading.)
  *   - Power:
  *       Lithium cell -> Charger -> Slider Switch -> 5V Boost -> ESP32-CAM 5V & GND
  *
@@ -42,9 +44,11 @@ const char* WIFI_PASSWORD = "LeBhikariBKL";
 const char* MDNS_HOST     = "smartglasses";  // Reachable at http://smartglasses.local
 
 // Speaker mode: uncomment EXACTLY ONE option matching your speaker module
-#define SPEAKER_MODE_TONE      1  // Passive speaker / amp / piezo buzzer on GPIO 13 (uses tone)
+// NOTE: avoid SPEAKER_MODE_TONE - tone() uses the same LEDC timer as the
+// camera clock on many ESP32 core versions and can freeze/corrupt the camera.
+// #define SPEAKER_MODE_TONE      1  // Passive speaker / piezo on GPIO 13 (uses tone) - NOT recommended
 // #define SPEAKER_MODE_ACTIVE 1  // Active 3.3V/5V buzzer module on GPIO 13 (digital HIGH/LOW)
-// #define SPEAKER_MODE_DFPLAYER 1 // DFPlayer Mini UART on GPIO 13 (TX) / GPIO 2 (RX)
+#define SPEAKER_MODE_DFPLAYER 1 // DFPlayer Mini: GPIO 13 -> 1k -> DFPlayer RX (voice clips)
 
 // Indoor GPS fallback (used only when satellites == 0 and no prior fix exists)
 const double FALLBACK_LAT = 12.914100;
@@ -75,7 +79,7 @@ const char*  FALLBACK_LABEL = "Venue / Mangaluru Fallback";
 #define GPS_RX_PIN        14
 #define GPS_TX_PIN        15
 #define SPEAKER_PIN       13
-#define DFPLAYER_RX_PIN    2
+#define DFPLAYER_RX_PIN   -1   // not used (we only send commands to the DFPlayer)
 
 // ============================================================================
 // 3. GLOBALS
@@ -389,9 +393,8 @@ static esp_err_t stream_handler(httpd_req_t* req) {
   if (res != ESP_OK) return res;
 
   while (true) {
-    pollGps();
-    updateSpeakerPattern();
-
+    // GPS and speaker are handled only in loop() to avoid two tasks
+    // touching the same serial port / state at the same time.
     fb = esp_camera_fb_get();
     if (!fb) {
       res = ESP_FAIL;
@@ -430,7 +433,7 @@ void startStreamServer() {
 // 8. CAMERA INIT
 // ============================================================================
 bool initCamera() {
-  camera_config_t config;
+  camera_config_t config = {};   // zero every field (avoids random values in unset fields)
   config.ledc_channel = LEDC_CHANNEL_0;
   config.ledc_timer = LEDC_TIMER_0;
   config.pin_d0 = Y2_GPIO_NUM;
@@ -456,11 +459,14 @@ bool initCamera() {
     config.frame_size = FRAMESIZE_VGA; // 640x480: fast + accurate for AI
     config.jpeg_quality = 14;
     config.fb_count = 2;
+    config.fb_location = CAMERA_FB_IN_PSRAM;
     config.grab_mode = CAMERA_GRAB_LATEST;
   } else {
     config.frame_size = FRAMESIZE_QVGA; // 320x240 fallback
     config.jpeg_quality = 16;
     config.fb_count = 1;
+    config.fb_location = CAMERA_FB_IN_DRAM;
+    config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
   }
 
   esp_err_t err = esp_camera_init(&config);
@@ -486,7 +492,7 @@ void setup() {
 
 #ifdef SPEAKER_MODE_DFPLAYER
   dfSerial.begin(9600, SERIAL_8N1, DFPLAYER_RX_PIN, SPEAKER_PIN);
-  delay(300);
+  delay(1500);             // DFPlayer needs ~1-1.5 s to start after power-on
   dfSendCommand(0x06, 26); // Set volume 26/30
 #else
   pinMode(SPEAKER_PIN, OUTPUT);
